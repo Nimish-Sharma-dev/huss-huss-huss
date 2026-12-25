@@ -36,6 +36,7 @@ function App() {
   const counts = useRef(emptyCounts()), deadline = useRef(0), running = useRef(false);
   const settings = useRef({ ...MOTION_DEFAULTS }), milestoneRef = useRef(10), nextMilestone = useRef(10);
   const lastUi = useRef(-Infinity), flashTimer = useRef(0), flashId = useRef(0);
+  const frameRate = useRef({ time: null, average: 0 });
   const [team, setTeam] = useState(''), [camera, setCamera] = useState('off');
   const [playing, setPlaying] = useState(false), [remaining, setRemaining] = useState(60);
   const [totals, setTotals] = useState(emptyCounts), [milestone, setMilestone] = useState(10);
@@ -57,6 +58,12 @@ function App() {
   }
 
   function receive(result) {
+    const rate = frameRate.current;
+    if (rate.time !== null && result.time > rate.time) {
+      const dt = result.time - rate.time;
+      rate.average = rate.average ? rate.average * .8 + dt * .2 : dt;
+    }
+    rate.time = result.time;
     const hands = associate(tracker.current, result.observations, result.time, settings.current);
     drawLines(canvas.current, { ...result, hands });
     const info = emptyHands();
@@ -89,7 +96,7 @@ function App() {
     const now = performance.now();
     if (now - lastUi.current > 100) {
       lastUi.current = now;
-      setTelemetry(old => ({ ...old, hands: info, ms: result.inferenceMs }));
+      setTelemetry(old => ({ ...old, hands: info, ms: result.inferenceMs, fps: rate.average ? 1000 / rate.average : 0 }));
     }
   }
 
@@ -103,6 +110,7 @@ function App() {
       video.current.srcObject = stream.current;
       await video.current.play();
       tracker.current = createTracker();
+      frameRate.current = { time: null, average: 0 };
       stopTracker.current = await startCameraTracker(video.current, receive,
         mode => setTelemetry(old => ({ ...old, mode })),
         err => { setError('Tracking failed. ' + (err.message || 'Reload and try again.')); stopCamera(); });
@@ -167,14 +175,14 @@ function App() {
       </div>
       <button className="debug-toggle glass" onClick={() => setDebug(!debug)} aria-expanded={debug}>Debug {debug ? '−' : '+'}</button>
       {debug && <aside className="debug-panel glass">
-        <b>Tracking debug</b><div>{telemetry.mode} · {telemetry.ms.toFixed(0)} ms inference</div>
+        <b>Tracking debug</b><div>{telemetry.mode} · {(telemetry.fps || 0).toFixed(1)} fps · {telemetry.ms.toFixed(0)} ms inference</div>
         {['left', 'right'].map(side => { const h = telemetry.hands[side]; return <div key={side}>
           <b style={{ color: COLORS[side] }}>{side}</b> {h ? '· ' + h.state + ' · ' + (h.confidence * 100).toFixed(0) + '% handedness · ' + h.displacement.toFixed(3) + ' disp · ' + h.velocity.toFixed(2) + ' units/s' : '· missing'}
         </div>; })}
         <label>Stroke threshold {sensitivity.toFixed(3)} <input type="range" min=".02" max=".12" step=".005" value={sensitivity} onChange={e => {
           const v = Number(e.target.value); setSensitivity(v); settings.current.displacement = v;
         }} /></label>
-        <label>Min interval {interval} ms <input type="range" min="0" max="250" step="10" value={interval} onChange={e => {
+        <label>Min interval {interval} ms <input type="range" min="0" max="250" step="5" value={interval} onChange={e => {
           const v = Number(e.target.value); setIntervalMs(v); settings.current.minIntervalMs = v;
         }} /></label>
       </aside>}

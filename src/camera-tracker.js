@@ -2,27 +2,34 @@
 // building a queue that would make the overlay lag behind the camera.
 export async function startCameraTracker(video, onResult, onMode, onError) {
   let closed = false, busy = false, worker = null, engine = null, callback = 0;
+  let fallbackPromise = null, watchdog = 0;
   let lastVideoTime = -1;
   const nativeFrames = typeof video.requestVideoFrameCallback === 'function';
   const stop = () => {
     closed = true;
+    clearTimeout(watchdog);
     if (nativeFrames) video.cancelVideoFrameCallback(callback);
     else cancelAnimationFrame(callback);
     worker?.terminate();
     engine?.close();
   };
-  const fallback = async () => {
+  const fallback = () => {
+    if (fallbackPromise) return fallbackPromise;
+    clearTimeout(watchdog);
     worker?.terminate();
     worker = null;
     if (closed || engine) return;
-    try {
-      const { createHandEngine } = await import('./hand-engine.js');
-      const loaded = await createHandEngine();
-      if (closed) { loaded.close(); return; }
-      engine = loaded;
-      busy = false;
-      onMode('Main thread fallback');
-    } catch (error) { onError(error); }
+    fallbackPromise = (async () => {
+      try {
+        const { createHandEngine } = await import('./hand-engine.js');
+        const loaded = await createHandEngine();
+        if (closed) { loaded.close(); return; }
+        engine = loaded;
+        busy = false;
+        onMode('Main thread fallback');
+      } catch (error) { if (!closed) onError(error); }
+    })();
+    return fallbackPromise;
   };
   try {
     worker = new Worker(new URL('./hand-worker.js', import.meta.url), { type: 'module' });
@@ -38,6 +45,7 @@ export async function startCameraTracker(video, onResult, onMode, onError) {
     if (closed) { stop(); return stop; }
     onMode('Worker');
     worker.onmessage = ({ data }) => {
+      clearTimeout(watchdog);
       busy = false;
       if (closed) return;
       if (data.type === 'result') onResult(data);
@@ -69,6 +77,7 @@ export async function startCameraTracker(video, onResult, onMode, onError) {
         if (closed || !worker) { bitmap.close(); busy = false; return; }
         worker.postMessage({ type: 'frame', bitmap, timestamp, time, width, height,
           aspect: width / height }, [bitmap]);
+        watchdog = setTimeout(() => { busy = true; void fallback(); }, 4000);
       }).catch(() => { busy = true; void fallback(); });
     } else if (engine) {
       try {

@@ -1,24 +1,35 @@
 # Huss — one-minute hand challenge
 
-A full-screen, browser-based movement challenge with a frosted glass interface. The user enables their camera, enters a team name, and starts a 60-second round. MediaPipe tracks up to two hands locally in the browser, with pose wrist tracking as a fallback when a hand is too far away for detailed landmarks. A small outward wrist movement increments the center counter; it rearms when the wrist returns near its starting point. A centered “HUS!” animation and spoken “Huss! Huss!” cue appear every 10 or 15 pushes.
+A full-screen camera challenge that counts distinct palm strokes. Each hand has its own count and colored wrist-to-palm line. The total triggers a centered **HUS! HUS! HUS!** at the selected interval.
 
 ## Run locally
 
-```bash
+~~~sh
 npm install
 npm run dev
-```
+~~~
 
-Open the local URL printed by Vite and allow camera access. Camera access requires HTTPS in production (localhost is allowed for local development). Video is processed in the browser and is not uploaded by this app.
+Open the URL printed by Vite, enable the camera, and start a round. Camera access requires localhost or HTTPS. The video stays in the browser. The first start downloads the MediaPipe model and Wasm runtime from Google Cloud Storage and jsDelivr.
 
 ## Deploy
 
-Both Vercel and Netlify support this Vite project with no additional configuration:
+Connect the repository to Vercel or Netlify. Use `npm run build` as the build command and `dist` as the output directory.
 
-- Build command: `npm run build`
-- Output directory: `dist`
+## Tracking
 
-Connect the repository to Vercel or Netlify, select Vite if prompted, and deploy. Alternatively, run `npm run build` and publish the generated `dist` directory.
+MediaPipe Hand Landmarker supplies the wrist and the bases of the fingers. The app uses those points to calculate a palm reference and draws only the wrist-to-palm line. It does not use fingertip positions or finger gestures for counting.
 
-The first camera start downloads the hand and pose tracking models from Google Cloud Storage and the WASM runtime from jsDelivr, so those endpoints must be reachable. Push counting uses vertical wrist movement as a gesture proxy; keep your arm visible and use a clear down-and-return motion.
+The tracker matches observations to left and right hands using predicted position and handedness. Each hand counts a stroke after sufficient displacement and waits for a direction reversal before counting again. Brief missing observations preserve identity, while longer gaps rearm the stroke detector without changing the score. The camera pipeline skips stale frames while inference is busy. It prefers a worker and falls back to the main thread if worker initialization or inference fails.
 
+Open **Debug** during a round to see processing rate, inference time, each hand's state, displacement, velocity, and handedness confidence. The MediaPipe API exposes handedness confidence, not a separate detection confidence score. The displacement and minimum interval controls can be tuned there. Defaults are in `src/motion.js`.
+
+Very fast movements can still be missed between camera frames. Occlusion and overlapping hands can make identity ambiguous. The frame rate depends on the camera and device, and the main thread fallback can make the interface less responsive.
+
+## Checks
+
+~~~sh
+npm test
+npm run build
+~~~
+
+The automated tests exercise synthetic slow and fast strokes, stationary noise, simultaneous hands, temporary gaps, crossing identities, and fingertip independence. They do not measure real camera accuracy. Use the live debug panel to check the actual device and tune thresholds.

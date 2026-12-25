@@ -1,7 +1,7 @@
 // Coordinates use image height as the unit so horizontal and vertical travel match.
 export const MOTION_DEFAULTS = Object.freeze({
-  displacement: 0.045, reversal: 0.55, minSpeed: 0.025,
-  minIntervalMs: 80, smoothingMs: 18, identityMs: 850, gapMs: 180,
+  displacement: 0.035, reversal: 0.55, minSpeed: 0.004,
+  minIntervalMs: 25, smoothingMs: 8, identityMs: 850, gapMs: 450,
 });
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -48,6 +48,9 @@ export function updateStroke(s, raw, time, options = MOTION_DEFAULTS) {
     }
   }
   s.displacement = distance(p, s.anchor);
+  // A hand can remain still before starting a slow stroke. Do not include
+  // that idle time in the stroke's average speed.
+  if (s.state === 'armed' && s.displacement < c.displacement * .3) s.anchorTime = time;
   if (s.state === 'armed' && s.displacement >= c.displacement) {
     const averageSpeed = s.displacement * 1000 / Math.max(dt, time - s.anchorTime);
     if (averageSpeed >= c.minSpeed && time - s.lastCount >= c.minIntervalMs) {
