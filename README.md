@@ -15,6 +15,8 @@ Open the URL printed by Vite, enable the camera, and start a round. Camera acces
 
 Connect the repository to Vercel or Netlify. Use `npm run build` as the build command and `dist` as the output directory.
 
+GitHub Pages is also configured. Every push to `main` builds and publishes the app through the **Deploy to GitHub Pages** workflow.
+
 ## Tracking
 
 MediaPipe Hand Landmarker supplies the wrist and the bases of the fingers. The app uses those points to calculate a palm reference and draws only the wrist-to-palm line. It does not use fingertip positions or finger gestures for counting.
